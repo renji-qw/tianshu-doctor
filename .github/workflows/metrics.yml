@@ -1,0 +1,56 @@
+name: 电脑指标体检
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  metrics:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python 3 与绘图依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-pip
+          python3 -m pip install --quiet matplotlib psutil
+
+      - name: 采集指标
+        run: python3 core/collect.py --rounds 3 --interval 1 --out metrics.json --csv metrics.csv
+
+      - name: 生成图表
+        run: python3 core/report.py --in metrics.json --png metrics.png
+
+      - name: 构建 Debian 安装包
+        run: bash packaging/build_deb.sh "0.1.${{ github.run_number }}" dist
+
+      - name: 上传 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tianshu-metrics-${{ github.run_number }}
+          path: |
+            metrics.json
+            metrics.csv
+            metrics.png
+            dist/*.deb
+          if-no-files-found: warn
+
+      - name: 发布 Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: metrics-latest
+          name: metrics-latest
+          body: 由 GitHub Actions 自动生成的电脑指标体检报告
+          token: ${{ secrets.GITHUB_TOKEN }}
+          files: |
+            metrics.json
+            metrics.csv
+            metrics.png
+            dist/*.deb
