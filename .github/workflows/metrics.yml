@@ -15,11 +15,11 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 安装 Python 3 与绘图依赖
+      - name: 安装 Python 3 与依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3 python3-pip
-          python3 -m pip install --quiet matplotlib psutil
+          sudo apt-get install -y python3 python3-pip python3-tk
+          python3 -m pip install --quiet -r requirements.txt
 
       - name: 采集指标
         run: python3 core/collect.py --rounds 3 --interval 1 --out metrics.json --csv metrics.csv
@@ -30,6 +30,25 @@ jobs:
       - name: 构建 Debian 安装包
         run: bash packaging/build_deb.sh "0.1.${{ github.run_number }}" dist
 
+      - name: PyInstaller 打包独立可执行
+        run: |
+          python3 -m PyInstaller --onefile core/collect.py -n tianshu-doctor-cli --noconfirm
+          python3 -m PyInstaller --onefile --windowed gui/tianshu_metrics_gui.py -n tianshu-doctor-gui --noconfirm
+
+      - name: 自检独立可执行
+        run: |
+          ls -lh dist/
+          for f in dist/tianshu-doctor-cli dist/tianshu-doctor-gui; do
+            if [ ! -s "$f" ]; then echo "缺失或为空: $f"; exit 1; fi
+            sz=$(stat -c %s "$f")
+            echo "$f: $sz bytes"
+            if [ "$sz" -lt 1048576 ]; then
+              echo "$f 体积过小（<1MB），Python 运行时可能未打入，排查 PyInstaller 配置"; exit 1
+            fi
+          done
+          ./dist/tianshu-doctor-cli --rounds 1 --interval 0 --out /tmp/cli-smoke.json
+          test -s /tmp/cli-smoke.json && echo "CLI 独立运行自检通过"
+
       - name: 上传 Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -39,6 +58,8 @@ jobs:
             metrics.csv
             metrics.png
             dist/*.deb
+            dist/tianshu-doctor-cli
+            dist/tianshu-doctor-gui
           if-no-files-found: warn
 
       - name: 发布 Release
@@ -54,3 +75,5 @@ jobs:
             metrics.csv
             metrics.png
             dist/*.deb
+            dist/tianshu-doctor-cli
+            dist/tianshu-doctor-gui

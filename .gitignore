@@ -4,4 +4,6 @@ metrics.json
 metrics.csv
 metrics.png
 dist/
+build/
 *.deb
+*.spec
